@@ -1,0 +1,7 @@
+from __future__ import annotations
+
+from limbo.task.synthetic_task_factory import build_standard_synthetic_task_namespace
+from limbo.task.synthetic_task_registry import TASK_REGISTRY
+
+TASK_CONFIG = TASK_REGISTRY["schwefel_dim6"]
+globals().update(build_standard_synthetic_task_namespace(TASK_CONFIG))

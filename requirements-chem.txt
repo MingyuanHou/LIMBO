@@ -1,0 +1,7 @@
+# Optional dependencies for Olympus chemistry benchmarks
+olymp==0.0.1b0
+tensorflow>=2.16.0
+tf-keras>=2.16.0
+silence-tensorflow>=1.2.0
+matplotlib>=3.8.0
+scikit-learn>=1.4.0

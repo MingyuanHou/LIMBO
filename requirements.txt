@@ -1,0 +1,9 @@
+# Core LIMBO and synthetic benchmarks (Python 3.10 recommended)
+torch>=2.4.0
+botorch==0.15.1
+gpytorch==1.14
+ConfigSpace==0.6.1
+openai>=2.0.0
+httpx>=0.27.0
+numpy==1.26.4
+scipy>=1.13.0
