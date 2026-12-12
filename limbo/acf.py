@@ -74,11 +74,13 @@ class MechanismFailureAwareUCB:
         ea_tournament_size: int = 3,
         verbose: bool = False,
         log_interval: int = 20,
+        use_raw_kl: bool = False,
     ) -> None:
         self.model = model
         self.objective_direction = str(objective_direction).strip().lower()
         self.beta_ucb = float(beta_ucb)
         self.lambda_kl = float(lambda_kl)
+        self.use_raw_kl = use_raw_kl
         self.var_floor = float(var_floor)
         self.smooth_floor_tau = float(smooth_floor_tau)
         self.num_restarts = int(num_restarts)
@@ -325,7 +327,7 @@ class MechanismFailureAwareUCB:
         kl_log1p = torch.log1p(kl)
 
         ucb_term = self._scalar(self.beta_ucb) * sigma_f
-        kl_bonus = self._scalar(self.lambda_kl) * kl_log1p
+        kl_bonus = self._scalar(self.lambda_kl) * (kl if self.use_raw_kl else kl_log1p)
         acq = mu_f_internal + ucb_term + kl_bonus
 
         return AcquisitionComponents(
@@ -429,8 +431,8 @@ class MechanismFailureAwareUCB:
     def optimize(self) -> AcquisitionResult:
         self._check_model_ready()
         self._log(
-            "start two-stage acquisition optimization: "
-            f"stage1=multi-start+Adam, stage2=EA, num_restarts={self.num_restarts}, "
+            "start acquisition optimization: "
+            f"multi-start Adam, num_restarts={self.num_restarts}, "
             f"num_init_candidates={self.num_init_candidates}, "
             f"num_steps={self.num_steps}, lr={self.lr:.4f}, "
             f"multistart_expand_factor={self.multistart_expand_factor}, "
@@ -512,13 +514,17 @@ class MechanismFailureAwareUCB:
                         f"best_acq={float(best_restart_values.max().detach().cpu()):.6f}"
                     )
 
-        best_z, _, final_values = self._run_ea(best_restart_z, history_best_values)
+        if self.ea_generations:
+            best_z, _, final_values = self._run_ea(best_restart_z, history_best_values)
+        else:
+            final_values = best_restart_values
+            best_z = best_restart_z[final_values.argmax()].unsqueeze(0)
 
         with torch.no_grad():
             best_x_raw = self.scaled_to_raw(best_z)
             best_components = self.evaluate_from_scaled(best_z)
             self._log(
-                "finished two-stage optimization: "
+                "finished acquisition optimization: "
                 f"best_acq={float(best_components.acq.squeeze(0).detach().cpu()):.6f}, "
                 f"best_kl={float(best_components.kl.squeeze(0).detach().cpu()):.6f}, "
                 f"best_sigma={float(best_components.sigma_f.squeeze(0).detach().cpu()):.6f}"
@@ -661,14 +667,23 @@ def suggest_next_point(
     seed: int,
     round_index: int | None,
     logger: Any | None,
+    sqrt_beta: bool = False,
+    raw_kl: bool = False,
+    adam_only: bool = False,
 ) -> tuple[SuggestedExperimentRecord, AcquisitionTraceRecord]:
     objective_mode = _objective_mode(objective_direction)
     direction_sign = 1.0 if objective_mode == "maximize" else -1.0
-    effective_beta_ucb, ucb_decay_factor = _effective_beta_ucb(beta_ucb, round_index)
+    if sqrt_beta:
+        effective_beta_ucb, ucb_decay_factor = math.sqrt(beta_ucb), 1.0
+    else:
+        effective_beta_ucb, ucb_decay_factor = _effective_beta_ucb(beta_ucb, round_index)
     acquisition = MechanismFailureAwareUCB(
         model=model,
         objective_direction=objective_mode,
         beta_ucb=effective_beta_ucb,
+        use_raw_kl=raw_kl,
+        multistart_expand_factor=1 if adam_only else 3,
+        ea_generations=0 if adam_only else 40,
         lambda_kl=lambda_kl,
         var_floor=1e-8,
         smooth_floor_tau=1e-6,

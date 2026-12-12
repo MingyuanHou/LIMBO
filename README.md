@@ -1,6 +1,6 @@
 # LIMBO: LLM-Guided Interpretable Mechanism-Calibrated Bayesian Optimization
 
-Official implementation of **LIMBO: LLM-Guided Interpretable Mechanism-Calibrated Bayesian Optimization** (AAAI).
+Official implementation of **LIMBO: LLM-Guided Interpretable Mechanism-Calibrated Bayesian Optimization** (AAAI). [arXiv:2612.06880](https://arxiv.org/abs/2612.06880)
 
 LIMBO couples Bayesian optimization and interpretability through a closed feedback loop:
 1. **LLM-Guided Mechanism Features**: An LLM translates task context, variable semantics, and observations into executable raw-space mechanistic basis functions $\phi(x)$, which are locally validated and standardized on an input-only reference set $X_{\mathrm{ref}}$.
@@ -70,7 +70,7 @@ LIMBO works with **any OpenAI-compatible Chat Completions endpoint** (e.g., Open
 You must provide three settings before running LIMBO:
 - `LIMBO_LLM_BASE_URL`: OpenAI-compatible API base URL
 - `LIMBO_LLM_API_KEY`: your API key (for local vLLM/Ollama without auth, use `EMPTY`)
-- `LIMBO_LLM_MODEL`: target model name (the main paper experiments use `Qwen3-32B`)
+- `LIMBO_LLM_MODEL`: target model name
 
 ### Option 1: `.env` File (Recommended)
 
@@ -124,6 +124,22 @@ python -m limbo.main_loop --task rosenbrock_dim2 \
 
 ---
 
+## Configuration options
+
+Combine these flags as needed. Use `python -m limbo.main_loop --help` for the full list.
+
+| Option | Behavior |
+|---|---|
+| `--initial-design` | Choose `sobol` or Latin hypercube sampling (`lhs`). |
+| `--dimension-budget` | Use the budgets below. Explicit `--initial-points` and `--rounds` take precedence. |
+| `--provider-defaults` | Leave decoding parameters to the LLM provider. |
+| `--sqrt-beta` | Use a fixed UCB multiplier of $\sqrt{\beta}$ instead of a decaying multiplier. |
+| `--raw-kl` | Use KL directly instead of `log1p(KL)`. |
+| `--lambda-decay` | Choose `none`, `linear`, `cosine`, or `harmonic` ($\lambda_0/t$). |
+| `--adam-only` | Run multi-start Adam without extra restarts or evolutionary refinement. |
+
+LIMBO executes generated Python locally. Use a trusted endpoint and an isolated environment without unrelated credentials.
+
 ## Quick Start
 
 List all 20 supported benchmarks from the paper:
@@ -174,7 +190,7 @@ python -m limbo.main_loop \
 
 ## Benchmarks Included (20 Paper Tasks)
 
-| Group | Task Name | Dim | Objective | Paper Budget (Init + Rounds) |
+| Group | Task Name | Dim | Objective | Dimension Budget (Init + Rounds) |
 |---|---|---:|---|---:|
 | Synthetic | `ackley_dim6` | 6 | Maximize negated Ackley | 15 + 25 |
 | Synthetic | `hartmann_dim3` | 3 | Maximize Hartmann-3D | 8 + 12 |
@@ -193,11 +209,13 @@ python -m limbo.main_loop \
 | HPO | `rbv2_super_acc_dim30` | 30 | Maximize Acc | 50 + 70 |
 | HPO | `rbv2_super_bac_dim30` | 30 | Maximize BAcc | 50 + 70 |
 | Chemistry | `alkox` | 4 | Maximize reaction rate | 10 + 20 |
-| Chemistry | `snar` | 4 | Minimize impurity | 8 + 12 |
+| Chemistry | `snar` | 4 | Minimize impurity | 10 + 20 |
 | Chemistry | `photo_wf3` | 4 | Minimize degradation | 10 + 20 |
 | Chemistry | `photo_pce10` | 4 | Minimize degradation | 10 + 20 |
 
-Default hyperparameters in `limbo/main_loop.py` follow the paper (`fit-steps=1000`, `fit-lr=0.05`, `feature-ref-points=5000`, `beta-ucb=2.0`, `lambda-kl=0.05`, `acq-restarts=12`, `acq-steps=1000`, `acq-lr=0.05`).
+The Super tasks expose 30 variables and use the largest budget (50 + 70). Olympus 0.0.1b0 may warn about Alkox bounds. LIMBO uses the ranges in the bundled Alkox data, which differ from the package metadata.
+
+Defaults in `limbo/main_loop.py` are `fit-steps=1000`, `fit-lr=0.05`, `feature-ref-points=5000`, `beta-ucb=2.0`, `lambda-kl=0.05`, `acq-restarts=12`, `acq-steps=1000`, and `acq-lr=0.05`.
 
 ---
 
@@ -218,12 +236,14 @@ Each run saves artifacts under `results/<task>/<group>/seed_<seed>/`:
 If you find LIMBO useful in your research, please cite:
 
 ```bibtex
-@inproceedings{hou2027limbo,
-  title     = {LIMBO: LLM-Guided Interpretable Mechanism-Calibrated Bayesian Optimization},
-  author    = {Hou, Mingyuan and Zhai, Qiaozhu and Zhang, Wenkai and Zhu, Yuhang and Pei, Hongbin and Li, Haozhe and Guan, Xiaohong},
-  booktitle = {Proceedings of the AAAI Conference on Artificial Intelligence},
-  year      = {2027},
-  url       = {https://github.com/MingyuanHou/LIMBO}
+@misc{hou2026limbo,
+  title         = {{LIMBO}: {LLM}-Guided Interpretable Mechanism-Calibrated Bayesian Optimization},
+  author        = {Hou, Mingyuan and Zhai, Qiaozhu and Zhang, Wenkai and Zhu, Yuhang and Pei, Hongbin and Li, Haozhe and Guan, Xiaohong},
+  year          = {2026},
+  eprint        = {2612.06880},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG},
+  url           = {https://arxiv.org/abs/2612.06880}
 }
 ```
 

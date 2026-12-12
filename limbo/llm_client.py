@@ -80,6 +80,7 @@ def stream_chat_completion(
     enable_thinking: bool = True,
     thinking_budget: int = 1024,
     show_progress: bool = True,
+    provider_defaults: bool = False,
 ) -> tuple[str, str]:
     if not model:
         raise RuntimeError(
@@ -127,9 +128,11 @@ def stream_chat_completion(
         "presence_penalty": float(presence_penalty),
         "frequency_penalty": 0.0,
     }
-    if seed is not None:
+    if provider_defaults:
+        request_kwargs = {"model": model, "messages": messages, "stream": request_stream}
+    elif seed is not None:
         request_kwargs["seed"] = int(seed)
-    if extra_body:
+    if extra_body and not provider_defaults:
         request_kwargs["extra_body"] = extra_body
 
     try:

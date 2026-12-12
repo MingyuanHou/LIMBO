@@ -59,6 +59,12 @@ class RunConfig:
     result_group: str
     codegen_enable_validation: bool = True
     device: str = "auto"
+    initial_design: str = "sobol"
+    dimension_budget: bool = False
+    provider_defaults: bool = False
+    sqrt_beta: bool = False
+    raw_kl: bool = False
+    adam_only: bool = False
 
     def validate(self) -> None:
         errors: list[str] = []
@@ -132,8 +138,10 @@ class RunConfig:
             errors.append("theta_cov_jitter must be > 0")
         if self.posterior_var_floor <= 0:
             errors.append("posterior_var_floor must be > 0")
-        if self.acquisition_lambda_decay_type not in {"none", "cosine", "linear"}:
-            errors.append("acquisition_lambda_decay_type must be one of none/cosine/linear")
+        if self.initial_design not in {"sobol", "lhs"}:
+            errors.append("initial_design must be sobol or lhs")
+        if self.acquisition_lambda_decay_type not in {"none", "cosine", "linear", "harmonic"}:
+            errors.append("acquisition_lambda_decay_type must be one of none/cosine/linear/harmonic")
         if errors:
             raise ValueError("Invalid RunConfig: " + "; ".join(errors))
 
@@ -172,6 +180,12 @@ class RunConfig:
             "llm_presence_penalty": self.llm_presence_penalty,
             "llm_repetition_penalty": self.llm_repetition_penalty,
             "llm_seed": self.llm_seed,
+            "initial_design": self.initial_design,
+            "dimension_budget": self.dimension_budget,
+            "provider_defaults": self.provider_defaults,
+            "sqrt_beta": self.sqrt_beta,
+            "raw_kl": self.raw_kl,
+            "adam_only": self.adam_only,
             "llm_enable_thinking": self.llm_enable_thinking,
             "llm_thinking_budget": self.llm_thinking_budget,
             "llm_timeout_s": self.llm_timeout_s,

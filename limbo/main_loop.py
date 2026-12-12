@@ -88,10 +88,17 @@ def _load_default_dotenv() -> None:
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Run LIMBO Bayesian optimization.")
     parser.add_argument("--list-tasks", action="store_true", help="List available benchmark tasks and exit.")
+    # Sampling, budgets, decoding and acquisition options can be combined independently.
+    parser.add_argument("--initial-design", choices=("sobol", "lhs"), default="sobol")
+    parser.add_argument("--dimension-budget", action="store_true", help="Use dimension-based budgets unless explicitly overridden.")
+    parser.add_argument("--provider-defaults", action="store_true", help="Let the provider choose decoding parameters.")
+    parser.add_argument("--sqrt-beta", action="store_true", help="Use sqrt(beta) as the fixed UCB multiplier.")
+    parser.add_argument("--raw-kl", action="store_true", help="Use KL directly instead of log1p(KL).")
+    parser.add_argument("--adam-only", action="store_true", help="Skip restart expansion and evolutionary refinement.")
     parser.add_argument("--task", default="rosenbrock_dim2", help="Benchmark task name.")
     parser.add_argument("--seeds", type=_parse_seeds, default=(0,), help="Comma-separated seeds, e.g. 0,1,2.")
-    parser.add_argument("--initial-points", type=int, default=6)
-    parser.add_argument("--rounds", type=int, default=10, help="BO iterations before the final summary stage.")
+    parser.add_argument("--initial-points", type=int, default=None)
+    parser.add_argument("--rounds", type=int, default=None, help="BO iterations before the final summary stage.")
     parser.add_argument("--initial-seed", type=int, default=42)
     parser.add_argument("--feature-ref-points", type=int, default=5000)
     parser.add_argument("--feature-ref-seed", type=int, default=2026)
@@ -101,7 +108,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--beta-ucb", type=float, default=2.0)
     parser.add_argument("--lambda-kl", type=float, default=0.05)
     parser.add_argument("--lambda-end", type=float, default=0.0)
-    parser.add_argument("--lambda-decay", choices=("none", "cosine", "linear"), default="cosine")
+    parser.add_argument("--lambda-decay", choices=("none", "cosine", "linear", "harmonic"), default="cosine")
     parser.add_argument("--acq-restarts", type=int, default=12)
     parser.add_argument("--acq-init-candidates", type=int, default=96)
     parser.add_argument("--acq-steps", type=int, default=1000)
@@ -160,11 +167,23 @@ def build_config_from_args(args: argparse.Namespace) -> RunConfig:
             "see README.md -> LLM Configuration)."
         )
 
+    initial_points, rounds = 6, 10
+    if args.dimension_budget and (args.initial_points is None or args.rounds is None):
+        task = load_task_module(args.task)
+        dim = len(task.build_variable_specs(seed=args.seeds[0]))
+        initial_points, rounds = {2: (6, 10), 3: (8, 12), 4: (10, 20), 6: (15, 25), 30: (50, 70)}[dim]
+
     return RunConfig(
         task_name=str(args.task),
+        initial_design=args.initial_design,
+        dimension_budget=args.dimension_budget,
+        provider_defaults=args.provider_defaults,
+        sqrt_beta=args.sqrt_beta,
+        raw_kl=args.raw_kl,
+        adam_only=args.adam_only,
         seeds=tuple(args.seeds),
-        initial_points=int(args.initial_points),
-        optimization_rounds=int(args.rounds),
+        initial_points=initial_points if args.initial_points is None else args.initial_points,
+        optimization_rounds=rounds if args.rounds is None else args.rounds,
         initial_seed=int(args.initial_seed),
         feature_ref_points=int(args.feature_ref_points),
         feature_ref_seed=int(args.feature_ref_seed),
@@ -178,7 +197,7 @@ def build_config_from_args(args: argparse.Namespace) -> RunConfig:
         acquisition_beta_ucb=float(args.beta_ucb),
         acquisition_lambda_kl=float(args.lambda_kl),
         acquisition_lambda_end=float(args.lambda_end),
-        acquisition_lambda_decay_type=str(args.lambda_decay),
+        acquisition_lambda_decay_type=args.lambda_decay,
         acquisition_num_restarts=int(args.acq_restarts),
         acquisition_num_init_candidates=int(args.acq_init_candidates),
         acquisition_num_steps=int(args.acq_steps),
@@ -440,6 +459,8 @@ def _simple_rows(
     return rows
 
 def _compute_lambda_kl(config_value: RunConfig, round_index: int) -> float:
+    if config_value.acquisition_lambda_decay_type == "harmonic":
+        return config_value.acquisition_lambda_kl / (round_index + 1)
     if config_value.optimization_rounds <= 1:
         return float(config_value.acquisition_lambda_kl)
     total_rounds = max(1, config_value.optimization_rounds - 1)
@@ -606,7 +627,7 @@ def run_task_seed(seed: int, config_value: RunConfig) -> dict[str, Any]:
     run_logger.log(f"output_dir={snapshot.seed_root}")
     run_logger.log(f"llm_model={config_value.llm_model}")
     run_logger.log(
-        "llm_sampling="
+        "llm_sampling=provider defaults" if config_value.provider_defaults else "llm_sampling="
         f"temperature={config_value.llm_temperature}, "
         f"top_p={config_value.llm_top_p}, "
         f"top_k={config_value.llm_top_k}, "
@@ -639,13 +660,24 @@ def run_task_seed(seed: int, config_value: RunConfig) -> dict[str, Any]:
         dtype=dtype,
     )
 
-    initial_x_raw = task_module.draw_initial_design(
-        config_value.initial_points,
-        bounds,
-        seed=config_value.initial_seed + seed * 1000,
-        device=device,
-        dtype=dtype,
-    )
+    if config_value.initial_design == "lhs":
+        from scipy.stats import qmc
+
+        design = qmc.LatinHypercube(d=len(variable_specs), seed=config_value.initial_seed + seed * 1000)
+        unit = torch.as_tensor(design.random(config_value.initial_points), device=device, dtype=dtype)
+        initial_x_raw = bounds[0] + (bounds[1] - bounds[0]) * unit
+        if config_value.task_name in AVAILABLE_TASKS["hpo"]:
+            from limbo.task.hpo_common import snap_integer_variables
+
+            initial_x_raw = snap_integer_variables(initial_x_raw, variable_specs)
+    else:
+        initial_x_raw = task_module.draw_initial_design(
+            config_value.initial_points,
+            bounds,
+            seed=config_value.initial_seed + seed * 1000,
+            device=device,
+            dtype=dtype,
+        )
     train_x_raw = initial_x_raw.clone()
     train_y_raw = task_module.evaluate_points(
         experiment_benchmark,
@@ -717,7 +749,7 @@ def run_task_seed(seed: int, config_value: RunConfig) -> dict[str, Any]:
         round_logger.log(f"llm_base_url={config_value.llm_base_url}")
         round_logger.log(f"llm_model={config_value.llm_model}")
         round_logger.log(
-            "llm_sampling="
+            "llm_sampling=provider defaults" if config_value.provider_defaults else "llm_sampling="
             f"temperature={config_value.llm_temperature}, "
             f"top_p={config_value.llm_top_p}, "
             f"top_k={config_value.llm_top_k}, "
@@ -820,6 +852,9 @@ def run_task_seed(seed: int, config_value: RunConfig) -> dict[str, Any]:
             raw_to_scaled_fn=task_module.raw_to_scaled,
             raw_variable_mapping_fn=task_module.raw_variable_mapping,
             beta_ucb=config_value.acquisition_beta_ucb,
+            sqrt_beta=config_value.sqrt_beta,
+            raw_kl=config_value.raw_kl,
+            adam_only=config_value.adam_only,
             lambda_kl=current_lambda_kl,
             num_restarts=config_value.acquisition_num_restarts,
             num_init_candidates=config_value.acquisition_num_init_candidates,
@@ -963,7 +998,7 @@ def run_task_seed(seed: int, config_value: RunConfig) -> dict[str, Any]:
     final_logger.log(f"llm_base_url={config_value.llm_base_url}")
     final_logger.log(f"llm_model={config_value.llm_model}")
     final_logger.log(
-        "llm_sampling="
+        "llm_sampling=provider defaults" if config_value.provider_defaults else "llm_sampling="
         f"temperature={config_value.llm_temperature}, "
         f"top_p={config_value.llm_top_p}, "
         f"top_k={config_value.llm_top_k}, "
@@ -1037,6 +1072,9 @@ def run_task_seed(seed: int, config_value: RunConfig) -> dict[str, Any]:
         raw_to_scaled_fn=task_module.raw_to_scaled,
         raw_variable_mapping_fn=task_module.raw_variable_mapping,
         beta_ucb=config_value.acquisition_beta_ucb,
+        sqrt_beta=config_value.sqrt_beta,
+        raw_kl=config_value.raw_kl,
+        adam_only=config_value.adam_only,
         lambda_kl=config_value.acquisition_lambda_end,
         num_restarts=config_value.acquisition_num_restarts,
         num_init_candidates=config_value.acquisition_num_init_candidates,
