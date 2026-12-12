@@ -131,7 +131,7 @@ Combine these flags as needed. Use `python -m limbo.main_loop --help` for the fu
 | Option | Behavior |
 |---|---|
 | `--initial-design` | Choose `sobol` or Latin hypercube sampling (`lhs`). |
-| `--dimension-budget` | Use the budgets below. Explicit `--initial-points` and `--rounds` take precedence. |
+| `--dimension-budget` | Set the budget based on task dimensionality. Explicit `--initial-points` and `--rounds` take precedence. |
 | `--provider-defaults` | Leave decoding parameters to the LLM provider. |
 | `--sqrt-beta` | Use a fixed UCB multiplier of $\sqrt{\beta}$ instead of a decaying multiplier. |
 | `--raw-kl` | Use KL directly instead of `log1p(KL)`. |
@@ -185,49 +185,6 @@ python -m limbo.main_loop \
   --initial-points 10 \
   --rounds 20
 ```
-
----
-
-## Benchmarks Included (20 Paper Tasks)
-
-| Group | Task Name | Dim | Objective | Dimension Budget (Init + Rounds) |
-|---|---|---:|---|---:|
-| Synthetic | `ackley_dim6` | 6 | Maximize negated Ackley | 15 + 25 |
-| Synthetic | `hartmann_dim3` | 3 | Maximize Hartmann-3D | 8 + 12 |
-| Synthetic | `schwefel_dim6` | 6 | Maximize negated Schwefel | 15 + 25 |
-| Synthetic | `rosenbrock_dim2` | 2 | Maximize negated Rosenbrock | 6 + 10 |
-| Synthetic | `levy_dim2` | 2 | Maximize negated Levy | 6 + 10 |
-| Synthetic | `griewank_dim2` | 2 | Maximize negated Griewank | 6 + 10 |
-| HPO | `iaml_glmnet_auc_dim2` | 2 | Maximize AUC | 6 + 10 |
-| HPO | `iaml_glmnet_f1_dim2` | 2 | Maximize F1 | 6 + 10 |
-| HPO | `iaml_rpart_auc_dim4` | 4 | Maximize AUC | 10 + 20 |
-| HPO | `iaml_rpart_f1_dim4` | 4 | Maximize F1 | 10 + 20 |
-| HPO | `rbv2_ranger_acc_dim4` | 4 | Maximize Acc | 10 + 20 |
-| HPO | `rbv2_ranger_bac_dim4` | 4 | Maximize BAcc | 10 + 20 |
-| HPO | `svm_acc_dim3` | 3 | Maximize Acc | 8 + 12 |
-| HPO | `svm_bac_dim3` | 3 | Maximize BAcc | 8 + 12 |
-| HPO | `rbv2_super_acc_dim30` | 30 | Maximize Acc | 50 + 70 |
-| HPO | `rbv2_super_bac_dim30` | 30 | Maximize BAcc | 50 + 70 |
-| Chemistry | `alkox` | 4 | Maximize reaction rate | 10 + 20 |
-| Chemistry | `snar` | 4 | Minimize impurity | 10 + 20 |
-| Chemistry | `photo_wf3` | 4 | Minimize degradation | 10 + 20 |
-| Chemistry | `photo_pce10` | 4 | Minimize degradation | 10 + 20 |
-
-The Super tasks expose 30 variables and use the largest budget (50 + 70). Olympus 0.0.1b0 may warn about Alkox bounds. LIMBO uses the ranges in the bundled Alkox data, which differ from the package metadata.
-
-Defaults in `limbo/main_loop.py` are `fit-steps=1000`, `fit-lr=0.05`, `feature-ref-points=5000`, `beta-ucb=2.0`, `lambda-kl=0.05`, `acq-restarts=12`, `acq-steps=1000`, and `acq-lr=0.05`.
-
----
-
-## Output Layout
-
-Each run saves artifacts under `results/<task>/<group>/seed_<seed>/`:
-
-- `config/run_config_snapshot.json`: run configuration with redacted credentials.
-- `data/initial_dataset.json`, `history_dataset.json`, `final_dataset.json`, `seed_manifest.json`.
-- `llm/round_*/feature_code.py`, `llm/final_stage/final_feature_code.py`: validated mechanistic basis functions.
-- `model/round_*_fit_summary.json`, `model/final_fit_summary.json`: posterior summaries for mechanism coefficients and residual GP.
-- `optimization/round_*_suggested_experiment.json`, `optimization/final_recommendation.json`.
 
 ---
 
